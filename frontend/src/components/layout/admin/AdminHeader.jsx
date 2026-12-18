@@ -73,34 +73,41 @@ const AdminHeader = ({ collapsed, setCollapsed }) => {
     <Header
       style={{
         background: '#fff',
-        padding: '0 16px',
+        padding: '0 12px',
         display: 'flex',
         borderLeft: '1px solid #f0f0f0',
         borderBottom: '1px solid #f0f0f0',
         justifyContent: 'space-between',
         alignItems: 'center',
+        gap: 8,
         zIndex: 1
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
         <Button
           type="text"
           icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           onClick={() => setCollapsed(!collapsed)}
-          style={{ fontSize: 18, width: 64, height: 64 }}
+          className="!h-9 !w-9 shrink-0 sm:!h-12 sm:!w-12"
+          style={{ fontSize: 18 }}
         />
-        <Tag icon={<ShopOutlined />} color="blue" style={{ fontSize: 14, padding: '4px 10px', borderRadius: 6 }}>
+        <Tag
+          icon={<ShopOutlined />}
+          color="blue"
+          className="!m-0 whitespace-nowrap"
+          style={{ fontSize: 13, padding: '3px 8px', borderRadius: 6 }}
+        >
           {companyName}
         </Tag>
       </div>
 
       <Dropdown menu={{ items }} placement="bottomRight" arrow>
-        <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, padding: '0 8px' }}>
+        <div className="flex shrink-0 cursor-pointer items-center gap-2 px-1 sm:gap-3 sm:px-2">
           <Avatar
             style={{ backgroundColor: '#1677ff' }}
             icon={<UserOutlined />}
           />
-          <Text strong style={{ display: collapsed ? 'none' : 'inline' }}>Admin</Text>
+          <Text strong className="hidden sm:inline" style={{ display: collapsed ? 'none' : undefined }}>Admin</Text>
         </div>
       </Dropdown>
 

@@ -48,6 +48,45 @@ html, body, button, input, select, textarea,
     border-bottom: 1px solid #e8e8e8 !important;
 }
 
+/* Giữ cố định header và footer của tất cả Modal, chỉ cuộn phần nội dung bên trong */
+.ant-modal {
+    max-width: calc(100vw - 24px) !important;
+    padding-bottom: 0 !important;
+}
+
+.ant-modal-content,
+.ant-modal-container {
+    display: flex !important;
+    flex-direction: column !important;
+    max-height: calc(100dvh - 32px) !important;
+    overflow: hidden !important;
+}
+
+.ant-modal-header,
+.ant-modal-footer {
+    flex-shrink: 0 !important;
+}
+
+.ant-modal-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+    .ant-modal {
+        max-width: calc(100vw - 16px) !important;
+        margin: 12px auto !important;
+        top: 0 !important;
+    }
+
+    .ant-modal-content,
+    .ant-modal-container {
+        max-height: calc(100dvh - 24px) !important;
+    }
+}
+
 /* Cấu hình tối ưu khi in phiếu xuất/nhập kho */
 @media print {
     /* Ngăn chặn hàng tổng cộng (tfoot) lặp lại ở cuối mỗi trang khi bảng dài */

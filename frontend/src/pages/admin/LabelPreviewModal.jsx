@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Modal, Table, InputNumber, Button, Typography, Checkbox, Select, Space, Tooltip, message } from 'antd';
+import { Modal, Table, InputNumber, Button, Typography, Checkbox, Select, Space, Tooltip, message, Grid, Tag } from 'antd';
 import { ThunderboltOutlined, CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 
 const { Text } = Typography;
+const { useBreakpoint } = Grid;
 
-const LabelPreviewModal = ({ open, onClose, items, onPrint, companyInfo, customerName }) => {
+const LabelPreviewModal = ({ open, onClose, items, onPrint }) => {
+    const screens = useBreakpoint();
+    const isMobile = !screens.md;
     // State này chỉ lưu danh sách các mã hàng duy nhất để nhập giá
     const [groupItems, setGroupItems] = useState([]);
     const [selectedSkus, setSelectedSkus] = useState([]);
@@ -40,13 +43,6 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint, companyInfo, custome
         });
         return list;
     }, [uniquePrices, groupItems.length]);
-
-    // Số lượng sản phẩm khớp với mức giá gốc đang chọn
-    const matchedCount = useMemo(() => {
-        if (batchOriginPrice === 'ALL') return groupItems.length;
-        if (batchOriginPrice === undefined || batchOriginPrice === null) return 0;
-        return groupItems.filter(it => (Number(it.price) || 0) === Number(batchOriginPrice)).length;
-    }, [groupItems, batchOriginPrice]);
 
     useEffect(() => {
         // Chỉ thực hiện logic khi Modal được mở (open === true)
@@ -169,7 +165,7 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint, companyInfo, custome
         {
             title: 'Giá gốc',
             dataIndex: 'price',
-            render: (v, record) => {
+            render: (v) => {
                 const numVal = Number(v) || 0;
                 const isMatched = batchOriginPrice === 'ALL' || (batchOriginPrice !== null && batchOriginPrice !== undefined && Number(batchOriginPrice) === numVal);
                 return (
@@ -250,65 +246,56 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint, companyInfo, custome
             open={open}
             onCancel={onClose}
             afterClose={handleAfterClose}
-            width={850}
-            footer={[
-                <Button key="cancel" onClick={onClose}>Hủy bỏ</Button>,
-                <Button
-                    key="print"
-                    type="primary"
-                    onClick={handlePreparePrint}
-                    disabled={selectedSkus.length === 0}
-                >
-                    Xác nhận in ({groupItems.filter(item => selectedSkus.includes(item.sku)).reduce((sum, item) => sum + item.quantity, 0)} tem)
-                </Button>
-            ]}
+            width={isMobile ? '96vw' : 850}
+            centered={!isMobile}
+            style={isMobile ? { top: 12, paddingBottom: 0 } : undefined}
+            styles={{
+                body: {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    maxHeight: isMobile ? 'calc(100dvh - 145px)' : 'calc(100vh - 190px)',
+                    overflow: 'hidden'
+                }
+            }}
+            footer={
+                <div className="flex flex-wrap justify-end gap-2">
+                    <Button key="cancel" onClick={onClose}>Hủy bỏ</Button>
+                    <Button
+                        key="print"
+                        type="primary"
+                        onClick={handlePreparePrint}
+                        disabled={selectedSkus.length === 0}
+                    >
+                        Xác nhận in ({groupItems.filter(item => selectedSkus.includes(item.sku)).reduce((sum, item) => sum + item.quantity, 0)} tem)
+                    </Button>
+                </div>
+            }
         >
-            <div style={{ marginBottom: 14 }}>
-                <Text type="secondary">
-                    Hệ thống tự động nhóm theo mã hàng. Bạn có thể tick chọn in tất cả hoặc chọn in các tem cần thiết, nhập giá in tương ứng cho từng mã hàng.
-                </Text>
-            </div>
-
             {/* Khung công cụ áp dụng nhanh theo giá gốc */}
-            <div
-                style={{
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: 8,
-                    padding: '12px 16px',
-                    marginBottom: 16
-                }}
-            >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                    <Space size={6} align="center">
-                        <ThunderboltOutlined style={{ color: '#1677ff', fontSize: 16 }} />
-                        <Text strong style={{ fontSize: 14, color: '#1e293b' }}>
-                            Cập nhật nhanh giá in theo giá gốc
-                        </Text>
-                    </Space>
-                    {matchedCount > 0 && (
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                            (Có <Text strong style={{ color: '#1677ff' }}>{matchedCount}</Text> mã hàng tương ứng)
-                        </Text>
-                    )}
+            <div className="mb-3 shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:px-4 sm:py-3">
+                <div className="mb-2.5 flex items-center gap-1.5">
+                    <ThunderboltOutlined style={{ color: '#1677ff', fontSize: 16 }} />
+                    <Text strong className="text-sm text-slate-800">
+                        Cập nhật nhanh giá in theo giá gốc
+                    </Text>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13, color: '#475569', fontWeight: 500, whiteSpace: 'nowrap' }}>Giá gốc:</span>
+                <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:gap-3">
+                    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-1.5">
+                        <span className="whitespace-nowrap text-xs font-medium text-slate-600 md:text-sm">Giá gốc:</span>
                         <Select
                             value={batchOriginPrice}
                             onChange={(val) => setBatchOriginPrice(val)}
                             options={originPriceOptions}
                             placeholder="Chọn giá gốc"
-                            style={{ minWidth: 200 }}
+                            className="w-full md:min-w-[200px] md:w-auto"
                             showSearch
                             optionFilterProp="label"
                         />
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13, color: '#475569', fontWeight: 500, whiteSpace: 'nowrap' }}>Giá hiển thị trên tem:</span>
+                    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-1.5">
+                        <span className="whitespace-nowrap text-xs font-medium text-slate-600 md:text-sm">Giá hiển thị trên tem:</span>
                         <InputNumber
                             value={batchNewPrice}
                             onChange={(val) => setBatchNewPrice(val)}
@@ -317,40 +304,135 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint, companyInfo, custome
                             formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                             parser={v => v.replace(/\$\s?|(,*)/g, '')}
                             min={0}
-                            style={{ width: 170 }}
+                            className="!w-full md:!w-[175px]"
                             addonAfter="₫"
                         />
                     </div>
 
-                    <Button
-                        type="primary"
-                        icon={<CheckOutlined />}
-                        onClick={handleApplyBatchPrice}
-                        disabled={batchOriginPrice === undefined || batchOriginPrice === null || batchNewPrice === undefined || batchNewPrice === null || batchNewPrice === ''}
-                    >
-                        Áp dụng
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2 md:flex md:flex-1 md:items-center md:justify-between">
+                        <Button
+                            type="primary"
+                            icon={<CheckOutlined />}
+                            onClick={handleApplyBatchPrice}
+                            disabled={batchOriginPrice === undefined || batchOriginPrice === null || batchNewPrice === undefined || batchNewPrice === null || batchNewPrice === ''}
+                            className="w-full md:w-auto"
+                        >
+                            Áp dụng
+                        </Button>
 
-                    <Button
-                        icon={<ReloadOutlined />}
-                        size="middle"
-                        onClick={handleResetToOriginalPrices}
-                        style={{ marginLeft: 'auto' }}
-                        title="Khôi phục giá in của tất cả sản phẩm về lại giá gốc"
-                    >
-                        Đặt lại giá gốc
-                    </Button>
+                        <Button
+                            icon={<ReloadOutlined />}
+                            size="middle"
+                            onClick={handleResetToOriginalPrices}
+                            className="w-full md:w-auto"
+                            title="Khôi phục giá in của tất cả sản phẩm về lại giá gốc"
+                        >
+                            Đặt lại giá gốc
+                        </Button>
+                    </div>
                 </div>
             </div>
 
-            <Table
-                dataSource={groupItems}
-                columns={columns}
-                pagination={false}
-                rowKey="sku"
-                size="small"
-                bordered
-            />
+            {isMobile ? (
+                <div className="flex min-h-0 flex-1 flex-col">
+                    <div className="mb-2 shrink-0 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                        <Checkbox
+                            checked={selectedSkus.length === groupItems.length && groupItems.length > 0}
+                            indeterminate={selectedSkus.length > 0 && selectedSkus.length < groupItems.length}
+                            onChange={(e) => {
+                                if (e.target.checked) {
+                                    setSelectedSkus(groupItems.map(it => it.sku));
+                                } else {
+                                    setSelectedSkus([]);
+                                }
+                            }}
+                        >
+                            <Text strong className="text-sm">
+                                Chọn tất cả ({selectedSkus.length}/{groupItems.length})
+                            </Text>
+                        </Checkbox>
+                    </div>
+
+                    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+                        {groupItems.map((record) => {
+                            const numVal = Number(record.price) || 0;
+                            const isMatched = batchOriginPrice === 'ALL' || (batchOriginPrice !== null && batchOriginPrice !== undefined && Number(batchOriginPrice) === numVal);
+                            const isChecked = selectedSkus.includes(record.sku);
+
+                            return (
+                                <div
+                                    key={record.sku}
+                                    className={`rounded-xl border p-3 transition-colors ${isChecked ? 'border-blue-200 bg-white' : 'border-slate-200 bg-slate-50/70 opacity-75'}`}
+                                >
+                                    <div className="mb-2 flex items-center justify-between gap-2">
+                                        <Checkbox
+                                            checked={isChecked}
+                                            onChange={(e) => {
+                                                if (e.target.checked) {
+                                                    setSelectedSkus(prev => [...prev, record.sku]);
+                                                } else {
+                                                    setSelectedSkus(prev => prev.filter(k => k !== record.sku));
+                                                }
+                                            }}
+                                        >
+                                            <Text strong className="text-sm text-slate-900">{record.sku}</Text>
+                                        </Checkbox>
+                                        <Tag color="blue" className="!m-0 shrink-0">
+                                            {record.quantity} tem
+                                        </Tag>
+                                    </div>
+
+                                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                                        <span className="text-slate-500">Giá gốc:</span>
+                                        <span
+                                            onClick={() => setBatchOriginPrice(numVal)}
+                                            style={{
+                                                cursor: 'pointer',
+                                                padding: '2px 8px',
+                                                borderRadius: 6,
+                                                backgroundColor: isMatched ? '#e6f4ff' : '#f1f5f9',
+                                                color: isMatched ? '#0958d9' : '#334155',
+                                                fontWeight: 600,
+                                                border: isMatched ? '1px solid #91caff' : '1px solid #e2e8f0'
+                                            }}
+                                        >
+                                            {numVal.toLocaleString('vi-VN')} ₫
+                                        </span>
+                                    </div>
+
+                                    <div>
+                                        <div className="mb-1 text-xs text-slate-500">Giá hiển thị trên tem:</div>
+                                        <InputNumber
+                                            value={record.printPrice}
+                                            onChange={(val) => {
+                                                setGroupItems(prev => prev.map(it => it.sku === record.sku ? { ...it, printPrice: val } : it));
+                                            }}
+                                            formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                                            parser={v => v.replace(/\$\s?|(,*)/g, '')}
+                                            min={0}
+                                            className="!w-full"
+                                            addonAfter="₫"
+                                        />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            ) : (
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                    <Table
+                        dataSource={groupItems}
+                        columns={columns}
+                        pagination={false}
+                        rowKey="sku"
+                        size="small"
+                        bordered
+                        sticky
+                        scroll={{ x: 680 }}
+                    />
+                </div>
+            )}
         </Modal>
     );
 };

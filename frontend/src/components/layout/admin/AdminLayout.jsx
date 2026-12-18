@@ -51,11 +51,12 @@ const AdminLayout = () => {
         {/* CONTENT */}
         <Content
           style={{
-            margin: 16,
-            padding: 20,
+            margin: isMobile ? 8 : 16,
+            padding: isMobile ? 10 : 20,
             background: '#fff',
             borderRadius: 12,
             minHeight: 280,
+            overflowX: 'hidden',
             transition: 'all 0.2s'
           }}
         >

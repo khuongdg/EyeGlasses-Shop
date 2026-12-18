@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Descriptions, Table, Tag, Typography, Divider, Row, Col, Button, Space, Grid } from 'antd';
+import { Modal, Table, Tag, Typography, Divider, Button, Space, Grid, Tabs } from 'antd';
 import { FileExcelOutlined } from '@ant-design/icons';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
@@ -196,51 +196,85 @@ const InvoiceDetails = ({ open, onClose, data: initialData }) => {
             style={{ top: 20 }}
 
         >
-            <Row gutter={[16, 16]}>
-                <Col xs={24} md={12}>
-                    <Descriptions title="Thông tin khách hàng" bordered column={1} size="small">
-                        <Descriptions.Item label="Tên khách hàng">{data.customerName}</Descriptions.Item>
-                        <Descriptions.Item label="Số điện thoại">{data.customerPhone}</Descriptions.Item>
-                        <Descriptions.Item label="Địa chỉ">{data.customerAddress}</Descriptions.Item>
-                        <Descriptions.Item label="Mã số thuế">{data.customerTaxCode}</Descriptions.Item>
-                    </Descriptions>
-                </Col>
-                <Col xs={24} md={12}>
-                    <Descriptions title="Thông tin giao dịch" bordered column={1} size="small">
-                        <Descriptions.Item label="Nhân viên">{data.staffName}</Descriptions.Item>
-                        <Descriptions.Item label="Ngày tạo">{new Date(data.createdAt).toLocaleString('vi-VN')}</Descriptions.Item>
-                        <Descriptions.Item label="HT thanh toán">
-                            {data.paymentMethod === 'CASH'
-                                ? 'Tiền mặt'
-                                : data.paymentMethod === 'TRANSFER'
-                                ? 'Chuyển khoản'
-                                : data.paymentMethod === 'DEBT'
-                                ? 'Công nợ'
-                                : data.paymentMethod || 'Không'}
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Trạng thái">
-                            {data.isActive === false ? (
-                                <Tag color="default">Đã huỷ</Tag>
-                            ) : data.paymentMethod === 'DEBT' ? (
-                                data.debt?.status === 'COMPLETED' ? (
-                                    <Tag color="green">Hoàn thành</Tag>
-                                ) : data.debt?.status === 'PARTIAL' ? (
-                                    <Space size="small">
-                                        <Tag color="orange">Trả một phần</Tag>
-                                        <span className="text-red-500 font-semibold text-sm">
-                                            (Còn nợ: {(data.debt?.remainingAmount || 0).toLocaleString('vi-VN')}₫)
-                                        </span>
-                                    </Space>
-                                ) : (
-                                    <Tag color="red">Chưa trả</Tag>
-                                )
-                            ) : (
-                                <Tag color="green">Hoàn thành</Tag>
-                            )}
-                        </Descriptions.Item>
-                    </Descriptions>
-                </Col>
-            </Row>
+            {(() => {
+                const paymentMethodLabel = data.paymentMethod === 'CASH'
+                    ? 'Tiền mặt'
+                    : data.paymentMethod === 'TRANSFER'
+                    ? 'Chuyển khoản'
+                    : data.paymentMethod === 'DEBT'
+                    ? 'Công nợ'
+                    : data.paymentMethod || 'Không';
+
+                const statusNode = data.isActive === false ? (
+                    <Tag color="default">Đã huỷ</Tag>
+                ) : data.paymentMethod === 'DEBT' ? (
+                    data.debt?.status === 'COMPLETED' ? (
+                        <Tag color="green">Hoàn thành</Tag>
+                    ) : data.debt?.status === 'PARTIAL' ? (
+                        <Space size="small">
+                            <Tag color="orange">Trả một phần</Tag>
+                            <span className="text-red-500 font-semibold text-sm">
+                                (Còn nợ: {(data.debt?.remainingAmount || 0).toLocaleString('vi-VN')}₫)
+                            </span>
+                        </Space>
+                    ) : (
+                        <Tag color="red">Chưa trả</Tag>
+                    )
+                ) : (
+                    <Tag color="green">Hoàn thành</Tag>
+                );
+
+                const renderVerticalList = (rows) => (
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                        {rows.map((row) => (
+                            <div key={row.label} className="px-3 py-2.5">
+                                <div className="mb-0.5 text-xs font-medium text-slate-500">{row.label}</div>
+                                <div className="text-sm font-medium text-slate-900 break-words">{row.value || '—'}</div>
+                            </div>
+                        ))}
+                    </div>
+                );
+
+                const customerRows = [
+                    { label: 'Tên khách hàng', value: data.customerName },
+                    { label: 'Số điện thoại', value: data.customerPhone },
+                    { label: 'Địa chỉ', value: data.customerAddress },
+                    { label: 'Mã số thuế', value: data.customerTaxCode }
+                ];
+
+                const transactionRows = [
+                    { label: 'Nhân viên', value: data.staffName },
+                    { label: 'Ngày tạo', value: new Date(data.createdAt).toLocaleString('vi-VN') },
+                    { label: 'HT thanh toán', value: paymentMethodLabel },
+                    { label: 'Trạng thái', value: statusNode }
+                ];
+
+                if (isMobile) {
+                    return (
+                        <Tabs
+                            defaultActiveKey="customer"
+                            size="small"
+                            items={[
+                                { key: 'customer', label: 'Thông tin khách hàng', children: renderVerticalList(customerRows) },
+                                { key: 'transaction', label: 'Thông tin giao dịch', children: renderVerticalList(transactionRows) }
+                            ]}
+                        />
+                    );
+                }
+
+                return (
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <div className="mb-2 text-sm font-semibold text-slate-800">Thông tin khách hàng</div>
+                            {renderVerticalList(customerRows)}
+                        </div>
+                        <div>
+                            <div className="mb-2 text-sm font-semibold text-slate-800">Thông tin giao dịch</div>
+                            {renderVerticalList(transactionRows)}
+                        </div>
+                    </div>
+                );
+            })()}
 
             <Divider orientation="left">Danh sách sản phẩm</Divider>
             {!isMobile ? (
