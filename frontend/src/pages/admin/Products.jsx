@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
@@ -22,7 +23,7 @@ import {
     Row,
     Col
 } from 'antd';
-import { PlusOutlined, FileExcelOutlined, DownloadOutlined, BarChartOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, DownloadOutlined, BarChartOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
 import debounce from 'lodash/debounce';
 
 import {
@@ -36,12 +37,13 @@ import {
     getAllVariants
 } from '../../services/productService';
 import { getAllImports } from '../../services/importService';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Title } = Typography;
 
 const Products = () => {
-    const [products, setProducts] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
 
     const [openModal, setOpenModal] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
@@ -58,11 +60,25 @@ const Products = () => {
 
     const navigate = useNavigate();
 
-    const [pagination, setPagination] = useState({
-        current: 1,
-        pageSize: 10,
-        total: 0
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
+
+    const { data: productsRes, isLoading: loading } = useQuery({
+        queryKey: ['products', tenantSlug, page, pageSize, statusFilter, searchKeyword],
+        queryFn: async () => {
+            const isActiveVal = statusFilter === 'ACTIVE' ? true : (statusFilter === 'INACTIVE' ? false : undefined);
+            return (await getProducts({ page, limit: pageSize, isActive: isActiveVal, keyword: searchKeyword })).data;
+        },
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
     });
+
+    const products = productsRes?.data || [];
+    const pagination = {
+        current: page,
+        pageSize,
+        total: productsRes?.total || 0
+    };
 
     const { useBreakpoint } = Grid;
     const screens = useBreakpoint();
@@ -628,31 +644,14 @@ const Products = () => {
     };
 
     /* ================= FETCH ================= */
-    const fetchProducts = async (keyword = searchKeyword, page = pagination.current, pageSize = pagination.pageSize, status = statusFilter) => {
-        setLoading(true);
-        try {
-            const isActiveVal = status === 'ACTIVE' ? true : (status === 'INACTIVE' ? false : undefined);
-            const res = await getProducts({ page, limit: pageSize, isActive: isActiveVal, keyword });
-
-            setProducts(res.data.data || []);
-            setPagination({
-                current: page,
-                pageSize,
-                total: res.data.total || 0
-            });
-        } catch (err) {
-            console.error('Fetch products error:', err);
-            message.error(
-                err.response?.data?.message || 'Không tải được sản phẩm'
-            );
-        } finally {
-            setLoading(false);
-        }
+    const fetchProducts = (keyword = searchKeyword, nextPage = page, nextPageSize = pageSize, status = statusFilter) => {
+        if (keyword !== searchKeyword) setSearchKeyword(keyword);
+        if (nextPage !== page) setPage(nextPage);
+        if (nextPageSize !== pageSize) setPageSize(nextPageSize);
+        if (status !== statusFilter) setStatusFilter(status);
+        queryClient.invalidateQueries({ queryKey: ['products', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
     };
-
-    useEffect(() => {
-        fetchProducts('', 1, pagination.pageSize, statusFilter);
-    }, [statusFilter]);
 
 
     /* ================= DEBOUNCE SEARCH ================= */
@@ -926,7 +925,6 @@ const Products = () => {
 
                         <Button
                             type="primary"
-                            icon={<PlusOutlined />}
                             onClick={() => setOpenModal(true)}
                         >
                             Thêm thủ công

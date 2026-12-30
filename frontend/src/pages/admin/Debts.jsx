@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import debounce from 'lodash/debounce';
 import dayjs from 'dayjs';
 import {
@@ -7,13 +8,14 @@ import {
 } from 'antd';
 import { DollarOutlined, HistoryOutlined, CheckCircleOutlined, SearchOutlined, CheckOutlined } from '@ant-design/icons';
 import { getDebts, payDebt } from '../../services/invoiceService';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Text, Title } = Typography;
 const { useBreakpoint } = Grid;
 
 const Debts = () => {
-    const [loading, setLoading] = useState(false);
-    const [debts, setDebts] = useState([]);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const [selectedDebt, setSelectedDebt] = useState(null);
@@ -21,9 +23,6 @@ const Debts = () => {
 
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
-    const [total, setTotal] = useState(0);
-    const [totalRemaining, setTotalRemaining] = useState(0);
-    const [totalPaid, setTotalPaid] = useState(0);
     const [keyword, setKeyword] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
     const [timeRange, setTimeRange] = useState('ALL');
@@ -44,40 +43,45 @@ const Debts = () => {
         };
     };
 
-    /* ================= FETCH DATA ================= */
-    const fetchDebts = async (
+    /* ================= TANSTACK QUERY ================= */
+    const { data: debtsRes, isLoading: loading } = useQuery({
+        queryKey: ['debts', tenantSlug, page, pageSize, keyword, statusFilter, timeRange],
+        queryFn: async () => {
+            const statusVal = statusFilter === 'ALL' ? null : statusFilter;
+            const { dateFrom, dateTo } = getDateParams(timeRange);
+            return (await getDebts({
+                page,
+                limit: pageSize,
+                keyword,
+                status: statusVal,
+                dateFrom,
+                dateTo
+            })).data;
+        },
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
+    });
+
+    const debts = debtsRes?.data || [];
+    const total = debtsRes?.total || 0;
+    const totalRemaining = debtsRes?.totalRemaining || 0;
+    const totalPaid = debtsRes?.totalPaid || 0;
+
+    const fetchDebts = (
         currentPage = page,
         currentPageSize = pageSize,
         searchKeyword = keyword,
         currentStatus = statusFilterRef.current,
         currentTimeRange = timeRangeRef.current
     ) => {
-        setLoading(true);
-        try {
-            const statusVal = currentStatus === 'ALL' ? null : currentStatus;
-            const { dateFrom, dateTo } = getDateParams(currentTimeRange);
-            const res = await getDebts({
-                page: currentPage,
-                limit: currentPageSize,
-                keyword: searchKeyword,
-                status: statusVal,
-                dateFrom,
-                dateTo
-            });
-            setDebts(res.data.data);
-            setTotal(res.data.total || 0);
-            setTotalRemaining(res.data.totalRemaining || 0);
-            setTotalPaid(res.data.totalPaid || 0);
-        } catch (err) {
-            message.error('Không thể tải danh sách công nợ');
-        } finally {
-            setLoading(false);
-        }
+        if (currentPage !== page) setPage(currentPage);
+        if (currentPageSize !== pageSize) setPageSize(currentPageSize);
+        if (searchKeyword !== keyword) setKeyword(searchKeyword);
+        if (currentStatus !== statusFilter) setStatusFilter(currentStatus);
+        if (currentTimeRange !== timeRange) setTimeRange(currentTimeRange);
+        queryClient.invalidateQueries({ queryKey: ['debts', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['invoices', tenantSlug] });
     };
-
-    useEffect(() => {
-        fetchDebts(page, pageSize, keyword, statusFilter, timeRange);
-    }, [page, pageSize, statusFilter, timeRange]);
 
     const debounceSearch = useRef(
         debounce((value) => {

@@ -79,7 +79,7 @@ const SkuSelectModal = ({ open, onClose, variants = [], onConfirm, initialSelect
 
                 {/* Variants List */}
                 <div 
-                    style={{ maxHeight: '420px', overflowY: 'auto', overflowX: 'auto' }} 
+                    style={{ maxHeight: '420px', overflowY: 'auto', overflowX: 'hidden' }} 
                     className="border border-gray-100 rounded-xl divide-y divide-gray-100 bg-white"
                 >
                     {filteredVariants.length === 0 ? (
@@ -94,31 +94,32 @@ const SkuSelectModal = ({ open, onClose, variants = [], onConfirm, initialSelect
                                 <div
                                     key={v._id}
                                     onClick={() => handleToggleSelect(v._id)}
-                                    className={`flex items-center justify-between p-3.5 hover:bg-gray-50/80 cursor-pointer transition-colors min-w-[500px] sm:min-w-0 ${
+                                    className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 sm:p-3.5 hover:bg-gray-50/80 cursor-pointer transition-colors ${
                                         isSelected ? 'bg-blue-50/20' : ''
                                     }`}
                                 >
-                                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                                    <div className="flex items-start sm:items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
                                         <Checkbox
                                             checked={isSelected}
                                             onChange={() => handleToggleSelect(v._id)}
                                             onClick={(e) => e.stopPropagation()}
+                                            className="mt-0.5 sm:mt-0"
                                         />
-                                        <span className="text-gray-400 font-mono text-xs w-6 text-right">
+                                        <span className="text-gray-400 font-mono text-xs w-5 sm:w-6 text-right shrink-0 mt-0.5 sm:mt-0">
                                             {index + 1}.
                                         </span>
                                         <div className="min-w-0 flex-1">
-                                            <div className="font-semibold text-gray-800 text-sm truncate">
+                                            <div className="font-semibold text-gray-800 text-sm break-words sm:truncate">
                                                 {v.sku}
                                             </div>
-                                            <div className="text-xs text-gray-500 truncate mt-0.5">
+                                            <div className="text-xs text-gray-500 break-words sm:truncate mt-0.5">
                                                 {v.productId?.name || 'Sản phẩm chưa cập nhật tên'} 
                                                 {v.productId?.brand ? ` • Hãng: ${v.productId.brand}` : ''}
                                             </div>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-3 ml-4 shrink-0">
-                                        <Tag color={v.inventory > 0 ? 'blue' : 'warning'} className="border-0 px-2.5 py-0.5 rounded-full font-medium">
+                                    <div className="flex items-center justify-between sm:justify-end gap-3 pl-8 sm:pl-4 shrink-0">
+                                        <Tag color={v.inventory > 0 ? 'blue' : 'warning'} className="!m-0 border-0 px-2.5 py-0.5 rounded-full font-medium">
                                             Tồn: {v.inventory || 0} {v.unit || 'Cây'}
                                         </Tag>
                                         <span className="font-semibold text-gray-700 text-sm">

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import debounce from 'lodash/debounce';
 import {
     Table, Button, Modal, Form, Input, Select, InputNumber, Grid,
@@ -18,6 +19,7 @@ import { getStaffs } from '../../services/staffService';
 import { getVariants } from '../../services/variantService';
 import ImportDetails from './ImportDetails';
 import ImportPrintTemplate from '../../components/ImportPrintTemplate';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Text, Title } = Typography;
 const { RangePicker } = DatePicker;
@@ -50,18 +52,44 @@ const getCurrentBatchCode = () => {
 const batchOptions = generateBatchOptions();
 
 const ImportGoods = () => {
-    const [imports, setImports] = useState([]);
-    const [variants, setVariants] = useState([]);
-    const [staffs, setStaffs] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
     const [openModal, setOpenModal] = useState(false);
     const [submitLoading, setSubmitLoading] = useState(false);
     const [exportLoading, setExportLoading] = useState(false);
     const [form] = Form.useForm();
 
-    const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
     const [queryParams, setQueryParams] = useState({ keyword: '', dateFrom: null, dateTo: null });
     const [keyword, setKeyword] = useState('');
+
+    /* ================= TANSTACK QUERY ================= */
+    const { data: importsRes, isLoading: loading } = useQuery({
+        queryKey: ['imports', tenantSlug, page, pageSize, queryParams],
+        queryFn: async () => (await getAllImports({ ...queryParams, page, limit: pageSize })).data,
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
+    });
+
+    const imports = importsRes?.data || [];
+    const pagination = {
+        current: page,
+        pageSize,
+        total: importsRes?.total || 0
+    };
+
+    const { data: variants = [] } = useQuery({
+        queryKey: ['catalog-variants', tenantSlug],
+        queryFn: async () => (await getVariants({ limit: 1000 })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
+
+    const { data: staffs = [] } = useQuery({
+        queryKey: ['catalog-staffs', tenantSlug],
+        queryFn: async () => (await getStaffs({ limit: 1000, isActive: true })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
 
     const watchItems = Form.useWatch('items', form);
 
@@ -485,50 +513,28 @@ const ImportGoods = () => {
     };
 
     /* ================= FETCH DATA ================= */
-    const fetchImports = async (page = 1, pageSize = 10, params = queryParams) => {
-        setLoading(true);
-        try {
-            const res = await getAllImports({ ...params, page, limit: pageSize });
-            setImports(res.data.data);
-            setPagination({ current: page, pageSize: pageSize, total: res.data.total });
-        } catch (err) {
-            console.error(err);
-            message.error('Không thể tải lịch sử nhập kho');
-        } finally {
-            setLoading(false);
-        }
+    const fetchInitialData = () => {
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-staffs', tenantSlug] });
+    };
+
+    const fetchImports = (nextPage = 1, nextPageSize = 10, params = queryParams) => {
+        if (nextPage !== page) setPage(nextPage);
+        if (nextPageSize !== pageSize) setPageSize(nextPageSize);
+        if (params !== queryParams) setQueryParams(params);
+        queryClient.invalidateQueries({ queryKey: ['imports', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
     };
 
     const debounceSearch = useRef(
         debounce((val) => {
-            setQueryParams((prev) => {
-                const newParams = {
-                    ...prev,
-                    keyword: val.trim()
-                };
-                fetchImports(1, pagination.pageSize, newParams);
-                return newParams;
-            });
+            setPage(1);
+            setQueryParams((prev) => ({
+                ...prev,
+                keyword: val.trim()
+            }));
         }, 400)
     ).current;
-
-    const fetchInitialData = async () => {
-        try {
-            const [varRes, staffRes] = await Promise.all([
-                getVariants({ limit: 1000 }),
-                getStaffs({ limit: 1000, isActive: true })
-            ]);
-            setVariants(varRes.data.data);
-            setStaffs(staffRes.data.data);
-        } catch {
-            message.error('Lỗi tải dữ liệu danh mục sản phẩm hoặc nhân viên');
-        }
-    };
-
-    useEffect(() => {
-        fetchInitialData();
-        fetchImports();
-    }, []);
 
     /* ================= LOGIC TÍNH TOÁN REAL-TIME ================= */
     useEffect(() => {
@@ -621,13 +627,11 @@ const ImportGoods = () => {
                                        focus:!bg-[#1D6F42] focus:!text-white focus:!border-[#1D6F42]
                                        active:!bg-[#155231] 
                                        transition-all duration-200"
-                            icon={<FileExcelOutlined />}
                         >
                             Xuất Excel nhập hàng
                         </Button>
                         <Button
                             type="primary"
-                            icon={<ImportOutlined />}
                             onClick={() => {
                                 form.resetFields();
                                 form.setFieldsValue({
@@ -744,7 +748,13 @@ const ImportGoods = () => {
                 onOk={handleCreateImport}
                 confirmLoading={submitLoading}
                 width={isMobile ? '100%' : 1100}
-                style={isMobile ? { top: 0 } : {}}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 maskClosable={false}
             >
                 <Form form={form} layout="vertical" initialValues={{ items: [{}], batchCode: getCurrentBatchCode() }}>

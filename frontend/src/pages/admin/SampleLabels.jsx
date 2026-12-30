@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import debounce from 'lodash/debounce';
 import { useReactToPrint } from 'react-to-print';
@@ -23,25 +24,21 @@ import {
     Dropdown,
     Checkbox
 } from 'antd';
-import { PlusOutlined, DeleteOutlined, PrinterOutlined, SearchOutlined, BarcodeOutlined } from '@ant-design/icons';
+import { PlusOutlined, DeleteOutlined, PrinterOutlined, SearchOutlined, BarcodeOutlined, DownOutlined } from '@ant-design/icons';
 import ItemLabelTemplate from '../../components/ItemLabelTemplate';
 
 import { getInvoices, createInvoice, cancelInvoice } from '../../services/invoiceService';
 import { getStaffs } from '../../services/staffService';
 import { getVariants } from '../../services/variantService';
 import { getCompanyInfo } from '../../services/companyService';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
 
 const SampleLabels = () => {
-    const [invoices, setInvoices] = useState([]);
-    const [staffs, setStaffs] = useState([]);
-    const [variants, setVariants] = useState([]);
-    const [company, setCompany] = useState(null);
-
-    const [loading, setLoading] = useState(false);
-    const [variantLoading, setVariantLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
     const [openModal, setOpenModal] = useState(false);
     const [submitLoading, setSubmitLoading] = useState(false);
     const [printLoading, setPrintLoading] = useState(false);
@@ -74,12 +71,6 @@ const SampleLabels = () => {
         }
     }, [pendingPrint, handlePrintLabels]);
 
-    const [pagination, setPagination] = useState({
-        current: 1,
-        pageSize: 10,
-        total: 0
-    });
-
     const [queryParams, setQueryParams] = useState({
         keyword: '',
         dateFrom: null,
@@ -94,65 +85,53 @@ const SampleLabels = () => {
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 
-    /* ================= FETCH DATA ================= */
-    const fetchInvoices = async (params = queryParams) => {
-        setLoading(true);
-        try {
-            const res = await getInvoices(params);
-            setInvoices(res.data.data);
-            setPagination({
-                current: params.page,
-                pageSize: params.pageSize,
-                total: res.data.total
-            });
-        } catch (err) {
-            message.error('Không thể tải danh sách phiếu in tem mẫu');
-        } finally {
-            setLoading(false);
-        }
+    /* ================= TANSTACK QUERY ================= */
+    const { data: invoicesRes, isLoading: loading } = useQuery({
+        queryKey: ['sample-labels', tenantSlug, queryParams],
+        queryFn: async () => (await getInvoices(queryParams)).data,
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
+    });
+
+    const invoices = invoicesRes?.data || [];
+    const pagination = {
+        current: queryParams.page,
+        pageSize: queryParams.pageSize,
+        total: invoicesRes?.total || 0
     };
 
-    const fetchInitialData = async () => {
-        try {
-            const [staffRes, compRes] = await Promise.all([
-                getStaffs({ limit: 1000, isActive: true }),
-                getCompanyInfo({ isActive: true })
-            ]);
-            setStaffs(staffRes.data.data);
-            if (compRes.data.data && compRes.data.data.length > 0) {
-                setCompany(compRes.data.data[0]);
-            }
-        } catch {
-            message.error('Không tải được thông tin Nhân viên / Cửa hàng');
-        }
-    };
+    const { data: staffs = [] } = useQuery({
+        queryKey: ['catalog-staffs', tenantSlug],
+        queryFn: async () => (await getStaffs({ limit: 1000, isActive: true })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
 
-    const fetchVariants = async () => {
-        setVariantLoading(true);
-        try {
-            const res = await getVariants({ isActive: true, limit: 100000 });
-            setVariants(res.data.data);
-        } catch {
-            message.error('Không tải được danh sách sản phẩm');
-        } finally {
-            setVariantLoading(false);
-        }
-    };
+    const { data: company = null } = useQuery({
+        queryKey: ['catalog-company', tenantSlug],
+        queryFn: async () => {
+            const compRes = await getCompanyInfo({ isActive: true });
+            return compRes.data?.data?.[0] || null;
+        },
+        staleTime: 1000 * 60 * 5
+    });
 
-    useEffect(() => {
-        fetchInitialData();
-        fetchInvoices();
-        fetchVariants();
-    }, []);
+    const { data: variants = [], isLoading: variantLoading } = useQuery({
+        queryKey: ['catalog-variants-all', tenantSlug],
+        queryFn: async () => (await getVariants({ isActive: true, limit: 100000 })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
+
+    const fetchInvoices = (params = queryParams) => {
+        if (params !== queryParams) setQueryParams(params);
+        queryClient.invalidateQueries({ queryKey: ['sample-labels', tenantSlug] });
+    };
 
     const handleTableChange = (newPagination) => {
-        const newParams = {
-            ...queryParams,
+        setQueryParams((prev) => ({
+            ...prev,
             page: newPagination.current,
             pageSize: newPagination.pageSize
-        };
-        setQueryParams(newParams);
-        fetchInvoices(newParams);
+        }));
     };
 
     /* ================= SEARCH & RESET ================= */
@@ -427,8 +406,20 @@ const SampleLabels = () => {
 
     /* ================= COLUMNS TABLE ================= */
     const columns = [
-        { title: 'Mã phiếu', dataIndex: 'invoiceCode' },
-        { title: 'Người lập phiếu', render: (_, record) => record.staffId?.name || 'N/A' },
+        {
+            title: 'Người lập phiếu',
+            className: 'whitespace-nowrap',
+            render: (_, record) => (
+                <div className="flex flex-col leading-tight">
+                    <span className="font-medium text-slate-900">
+                        {record.staffId?.name || record.staffName || 'N/A'}
+                    </span>
+                    <span className="text-xs text-slate-400 font-mono">
+                        {record.invoiceCode}
+                    </span>
+                </div>
+            )
+        },
         {
             title: 'Ngày lập',
             dataIndex: 'createdAt',
@@ -532,13 +523,12 @@ const SampleLabels = () => {
                     >
                         <Button
                             type="primary"
-                            icon={<PlusOutlined />}
                             loading={printLoading}
                             disabled={printLoading || submitLoading}
                             className="w-full sm:w-auto"
                             size={isMobile ? 'small' : 'middle'}
                         >
-                            Tạo in tem ▾
+                            Tạo in tem <DownOutlined />
                         </Button>
                     </Dropdown>
                 </div>
@@ -701,6 +691,7 @@ const SampleLabels = () => {
             ) : (
                 <Table
                     rowKey="_id"
+                    size="small"
                     columns={columns}
                     dataSource={invoices}
                     loading={loading}
@@ -739,6 +730,14 @@ const SampleLabels = () => {
             <Modal
                 title={`Chi tiết phiếu in tem mẫu: ${viewingInvoice?.invoiceCode}`}
                 open={openDetail}
+                width={900}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 onCancel={() => {
                     setOpenDetail(false);
                     setSelectedItemSkus([]);
@@ -761,8 +760,6 @@ const SampleLabels = () => {
                         </Button>
                     )
                 ]}
-                width={750}
-                style={{ top: 20 }}
             >
                 {viewingInvoice && (
                     <div className="space-y-4">
@@ -850,8 +847,14 @@ const SampleLabels = () => {
                 onOk={handleCreate}
                 confirmLoading={submitLoading}
                 onCancel={() => setOpenModal(false)}
-                width="100%"
-                style={{ maxWidth: 1000, top: 20 }}
+                width={1000}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 destroyOnClose
             >
                 <Form
@@ -989,7 +992,7 @@ const SampleLabels = () => {
                                                                         type="button"
                                                                         key={v._id}
                                                                         onClick={() => handleSelectSku(v, name)}
-                                                                        className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-all flex items-center gap-1.5 cursor-pointer ${
+                                                                        className={`px-2.5 py-1 rounded-md !text-xs whitespace-nowrap font-medium border transition-colors flex items-center gap-1.5 cursor-pointer ${
                                                                             isSelected
                                                                                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm font-semibold'
                                                                                 : 'bg-white text-gray-700 border-gray-300 hover:border-blue-400 hover:bg-blue-50'
@@ -1012,9 +1015,9 @@ const SampleLabels = () => {
                                                 )}
 
                                             <Row gutter={12}>
-                                                <Col xs={24} sm={12} md={8}>
+                                                <Col xs={14} sm={8} md={8}>
                                                     <Form.Item
-                                                        label="Đơn giá in (VND)"
+                                                        label="Đơn giá in"
                                                         name={[name, 'price']}
                                                         rules={[{ required: true, message: 'Nhập giá hiển thị tem' }]}
                                                     >
@@ -1028,9 +1031,9 @@ const SampleLabels = () => {
                                                     </Form.Item>
                                                 </Col>
 
-                                                <Col xs={12} sm={6} md={4}>
+                                                <Col xs={10} sm={6} md={4}>
                                                     <Form.Item
-                                                        label="Số lượng in"
+                                                        label="Số lượng"
                                                         name={[name, 'quantity']}
                                                         rules={[{ required: true, message: 'Nhập số lượng' }]}
                                                     >
@@ -1038,16 +1041,24 @@ const SampleLabels = () => {
                                                     </Form.Item>
                                                 </Col>
 
-                                                <Col xs={12} sm={18} md={8}>
-                                                    <Form.Item label="Tên cửa hàng in tem (Branding tùy chọn)" name={[name, 'customerName']}>
-                                                        <Input placeholder="Mặc định sẽ in 'Hàng mẫu'" />
+                                                <Col xs={20} sm={8} md={10}>
+                                                    <Form.Item
+                                                        label={<span className="whitespace-nowrap">Tên cửa hàng in</span>}
+                                                        name={[name, 'customerName']}
+                                                        className="!mb-0 md:!mb-6"
+                                                    >
+                                                        <Input placeholder="Mặc định: Hàng mẫu" />
                                                     </Form.Item>
                                                 </Col>
 
-                                                <Col xs={24} md={4} className="flex items-end mb-6">
-                                                    <Button danger onClick={() => { remove(name); calculateTotals(); }} className="w-full">
-                                                        Xóa dòng
-                                                    </Button>
+                                                <Col xs={4} sm={2} md={2} className="flex items-end justify-end md:mb-6">
+                                                    <Button
+                                                        danger
+                                                        type="text"
+                                                        icon={<DeleteOutlined />}
+                                                        onClick={() => { remove(name); calculateTotals(); }}
+                                                        aria-label="Xóa dòng"
+                                                    />
                                                 </Col>
                                             </Row>
                                         </div>

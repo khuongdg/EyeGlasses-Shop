@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Modal, Table, InputNumber, Button, Typography, Checkbox, Select, Space, Tooltip, message, Grid, Tag } from 'antd';
-import { ThunderboltOutlined, CheckOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ThunderboltOutlined, SyncOutlined } from '@ant-design/icons';
 
 const { Text } = Typography;
 const { useBreakpoint } = Grid;
@@ -32,13 +32,13 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint }) => {
         if (uniquePrices.length > 1) {
             list.push({
                 value: 'ALL',
-                label: `Tất cả giá gốc (${groupItems.length} mã hàng)`
+                label: `Tất cả giá gốc (${groupItems.length})`
             });
         }
         uniquePrices.forEach(up => {
             list.push({
                 value: up.price,
-                label: `${up.price.toLocaleString('vi-VN')} ₫ (${up.count} mã hàng)`
+                label: `${up.price.toLocaleString('vi-VN')} ₫ (${up.count})`
             });
         });
         return list;
@@ -247,13 +247,12 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint }) => {
             onCancel={onClose}
             afterClose={handleAfterClose}
             width={isMobile ? '96vw' : 850}
-            centered={!isMobile}
-            style={isMobile ? { top: 12, paddingBottom: 0 } : undefined}
+            centered
             styles={{
                 body: {
                     display: 'flex',
                     flexDirection: 'column',
-                    maxHeight: isMobile ? 'calc(100dvh - 145px)' : 'calc(100vh - 190px)',
+                    height: 'calc(100dvh - 150px)',
                     overflow: 'hidden'
                 }
             }}
@@ -280,22 +279,22 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint }) => {
                     </Text>
                 </div>
 
-                <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:gap-3">
-                    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-1.5">
+                <div className="flex flex-col gap-2.5 md:flex-row md:flex-nowrap md:items-center md:gap-2.5">
+                    <div className="flex flex-col gap-1 md:min-w-0 md:flex-1 md:flex-row md:items-center md:gap-1.5">
                         <span className="whitespace-nowrap text-xs font-medium text-slate-600 md:text-sm">Giá gốc:</span>
                         <Select
                             value={batchOriginPrice}
                             onChange={(val) => setBatchOriginPrice(val)}
                             options={originPriceOptions}
                             placeholder="Chọn giá gốc"
-                            className="w-full md:min-w-[200px] md:w-auto"
+                            className="w-full md:min-w-[160px] md:flex-1"
                             showSearch
                             optionFilterProp="label"
                         />
                     </div>
 
-                    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-1.5">
-                        <span className="whitespace-nowrap text-xs font-medium text-slate-600 md:text-sm">Giá hiển thị trên tem:</span>
+                    <div className="flex flex-col gap-1 md:min-w-0 md:flex-1 md:flex-row md:items-center md:gap-1.5">
+                        <span className="whitespace-nowrap text-xs font-medium text-slate-600 md:text-sm">Giá hiển thị:</span>
                         <InputNumber
                             value={batchNewPrice}
                             onChange={(val) => setBatchNewPrice(val)}
@@ -304,31 +303,30 @@ const LabelPreviewModal = ({ open, onClose, items, onPrint }) => {
                             formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                             parser={v => v.replace(/\$\s?|(,*)/g, '')}
                             min={0}
-                            className="!w-full md:!w-[175px]"
+                            className="!w-full md:flex-1"
                             addonAfter="₫"
                         />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 md:flex md:flex-1 md:items-center md:justify-between">
+                    <div className="flex items-center gap-2 md:shrink-0">
                         <Button
                             type="primary"
-                            icon={<CheckOutlined />}
                             onClick={handleApplyBatchPrice}
                             disabled={batchOriginPrice === undefined || batchOriginPrice === null || batchNewPrice === undefined || batchNewPrice === null || batchNewPrice === ''}
-                            className="w-full md:w-auto"
+                            className="flex-1 md:flex-none"
                         >
                             Áp dụng
                         </Button>
 
-                        <Button
-                            icon={<ReloadOutlined />}
-                            size="middle"
-                            onClick={handleResetToOriginalPrices}
-                            className="w-full md:w-auto"
-                            title="Khôi phục giá in của tất cả sản phẩm về lại giá gốc"
-                        >
-                            Đặt lại giá gốc
-                        </Button>
+                        <Tooltip title="Đặt lại giá gốc">
+                            <Button
+                                icon={<SyncOutlined />}
+                                size="middle"
+                                onClick={handleResetToOriginalPrices}
+                                className="shrink-0"
+                                aria-label="Đặt lại giá gốc"
+                            />
+                        </Tooltip>
                     </div>
                 </div>
             </div>

@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Table,
     Button,
@@ -12,7 +13,7 @@ import {
     Grid,
     Popconfirm
 } from 'antd';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { SearchOutlined } from '@ant-design/icons';
 import debounce from 'lodash/debounce';
 
 import {
@@ -24,68 +25,56 @@ import {
     restoreStaff
 } from '../../services/staffService';
 import VietnamAddressInput from '../../components/VietnamAddressInput';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const Staff = () => {
-    const [staffs, setStaffs] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
 
     const [openModal, setOpenModal] = useState(false);
     const [editing, setEditing] = useState(null);
 
     const [searchKeyword, setSearchKeyword] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
-
-    const [pagination, setPagination] = useState({
-        current: 1,
-        pageSize: 10,
-        total: 0
-    });
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
 
     const [form] = Form.useForm();
 
     const { useBreakpoint } = Grid;
     const screens = useBreakpoint();
 
-    /* ================= FETCH ================= */
-    const fetchStaffs = async ({
-        keyword = searchKeyword,
-        page = pagination.current,
-        pageSize = pagination.pageSize,
-        status = statusFilter
-    } = {}) => {
-        setLoading(true);
-        try {
-            const isActiveVal = status === 'ACTIVE' ? true : (status === 'INACTIVE' ? false : undefined);
-            const res = keyword
-                ? await searchStaffs({
-                    keyword,
-                    page,
-                    limit: pageSize,
-                    isActive: isActiveVal
-                })
-                : await getStaffs({
-                    page,
-                    limit: pageSize,
-                    isActive: isActiveVal
-                });
+    /* ================= TANSTACK QUERY ================= */
+    const { data: staffsRes, isLoading: loading } = useQuery({
+        queryKey: ['staffs', tenantSlug, page, pageSize, statusFilter, searchKeyword],
+        queryFn: async () => {
+            const isActiveVal = statusFilter === 'ACTIVE' ? true : (statusFilter === 'INACTIVE' ? false : undefined);
+            const res = searchKeyword
+                ? await searchStaffs({ keyword: searchKeyword, page, limit: pageSize, isActive: isActiveVal })
+                : await getStaffs({ page, limit: pageSize, isActive: isActiveVal });
+            return res.data;
+        },
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
+    });
 
-            setStaffs(res.data.data);
-            setPagination({
-                current: page,
-                pageSize,
-                total: res.data.total
-            });
-        } catch (err) {
-            console.error(err);
-            message.error('Không tải được nhân viên');
-        } finally {
-            setLoading(false);
-        }
+    const staffs = staffsRes?.data || [];
+    const pagination = {
+        current: page,
+        pageSize,
+        total: staffsRes?.total || 0
     };
 
-    useEffect(() => {
-        fetchStaffs({ page: 1, pageSize: pagination.pageSize, status: statusFilter });
-    }, [statusFilter]);
+    const fetchStaffs = (opts) => {
+        if (opts) {
+            if (opts.keyword !== undefined) setSearchKeyword(opts.keyword);
+            if (opts.page !== undefined) setPage(opts.page);
+            if (opts.pageSize !== undefined) setPageSize(opts.pageSize);
+            if (opts.status !== undefined) setStatusFilter(opts.status);
+        }
+        queryClient.invalidateQueries({ queryKey: ['staffs', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-staffs', tenantSlug] });
+    };
 
     /* ================= DEBOUNCE SEARCH ================= */
     const debounceSearch = useRef(
@@ -254,7 +243,6 @@ const Staff = () => {
 
                 <Button
                     type="primary"
-                    icon={<PlusOutlined />}
                     onClick={() => {
                         setEditing(null);
                         form.resetFields();

@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
@@ -21,7 +22,6 @@ import {
   Statistic
 } from 'antd';
 import {
-  PlusOutlined,
   FileExcelOutlined,
   SearchOutlined,
   DownloadOutlined,
@@ -44,10 +44,11 @@ import {
 } from '../../services/customerService';
 import VietnamAddressInput from '../../components/VietnamAddressInput';
 import InvoiceDetails from './InvoiceDetails';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const Customer = () => {
-  const [customers, setCustomers] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const tenantSlug = getTenantSlug();
+  const queryClient = useQueryClient();
 
   const [openModal, setOpenModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -55,11 +56,25 @@ const Customer = () => {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  const [pagination, setPagination] = useState({
-    current: 1,
-    pageSize: 10,
-    total: 0
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const { data: customersRes, isLoading: loading } = useQuery({
+    queryKey: ['customers', tenantSlug, page, pageSize, statusFilter, searchKeyword],
+    queryFn: async () => {
+      const isActiveVal = statusFilter === 'ACTIVE' ? true : (statusFilter === 'INACTIVE' ? false : undefined);
+      return (await getCustomers({ keyword: searchKeyword, page, limit: pageSize, isActive: isActiveVal })).data;
+    },
+    staleTime: 1000 * 60 * 5,
+    placeholderData: (prev) => prev
   });
+
+  const customers = customersRes?.data || [];
+  const pagination = {
+    current: page,
+    pageSize,
+    total: customersRes?.total || 0
+  };
 
   const { useBreakpoint } = Grid;
   const screens = useBreakpoint();
@@ -126,34 +141,19 @@ const Customer = () => {
   };
 
   /* ================= FETCH ================= */
-  const fetchCustomers = async (
+  const fetchCustomers = (
     keyword = searchKeyword,
-    page = pagination.current,
-    pageSize = pagination.pageSize,
+    nextPage = page,
+    nextPageSize = pageSize,
     status = statusFilter
   ) => {
-    setLoading(true);
-    try {
-      const isActiveVal = status === 'ACTIVE' ? true : (status === 'INACTIVE' ? false : undefined);
-      const res = await getCustomers({ keyword, page, limit: pageSize, isActive: isActiveVal });
-
-      setCustomers(res.data.data);
-      setPagination({
-        current: page,
-        pageSize,
-        total: res.data.total
-      });
-    } catch (err) {
-      console.error(err);
-      message.error('Không tải được khách hàng');
-    } finally {
-      setLoading(false);
-    }
+    if (keyword !== searchKeyword) setSearchKeyword(keyword);
+    if (nextPage !== page) setPage(nextPage);
+    if (nextPageSize !== pageSize) setPageSize(nextPageSize);
+    if (status !== statusFilter) setStatusFilter(status);
+    queryClient.invalidateQueries({ queryKey: ['customers', tenantSlug] });
+    queryClient.invalidateQueries({ queryKey: ['catalog-customers', tenantSlug] });
   };
-
-  useEffect(() => {
-    fetchCustomers('', 1, pagination.pageSize, statusFilter);
-  }, [statusFilter]);
 
   /* ================= DOWNLOAD TEMPLATE EXCEL ================= */
   const downloadTemplate = async () => {
@@ -557,23 +557,26 @@ const Customer = () => {
       title: 'Tên khách hàng',
       dataIndex: 'name',
       render: (name, record) => (
-        <Tooltip title="Nhấn để xem lịch sử mua hàng">
-          <span
-            className="font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer inline-flex items-center gap-1.5"
-            onClick={() => handleOpenHistory(record)}
-          >
-            {name}
-          </span>
-        </Tooltip>
+        <div className="flex flex-col justify-center min-h-[38px] leading-tight">
+          <Tooltip title="Nhấn để xem lịch sử mua hàng">
+            <span
+              className="font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer inline-flex items-center gap-1.5"
+              onClick={() => handleOpenHistory(record)}
+            >
+              {name}
+            </span>
+          </Tooltip>
+          {record.email && (
+            <span className="text-xs text-slate-400">
+              {record.email}
+            </span>
+          )}
+        </div>
       )
     },
     {
       title: 'SĐT',
       dataIndex: 'phone'
-    },
-    {
-      title: 'Email',
-      dataIndex: 'email'
     },
     {
       title: 'Mã số thuế',
@@ -597,7 +600,6 @@ const Customer = () => {
           <Tooltip title="Xem lịch sử mua hàng">
             <Button
               size="small"
-              icon={<HistoryOutlined />}
               onClick={() => handleOpenHistory(record)}
             >
               Lịch sử
@@ -704,7 +706,6 @@ const Customer = () => {
 
           <Button
             type="primary"
-            icon={<PlusOutlined />}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -720,6 +721,7 @@ const Customer = () => {
       {screens.sm ? (
         <Table
           rowKey="_id"
+          size="small"
           columns={columns}
           dataSource={customers}
           loading={loading}

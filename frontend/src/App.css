@@ -50,7 +50,7 @@ html, body, button, input, select, textarea,
 
 /* Giữ cố định header và footer của tất cả Modal, chỉ cuộn phần nội dung bên trong */
 .ant-modal {
-    max-width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px);
     padding-bottom: 0 !important;
 }
 

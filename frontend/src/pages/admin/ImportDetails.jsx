@@ -79,7 +79,13 @@ const ImportDetails = ({ open, onClose, data }) => {
                 open={open}
                 onCancel={onClose}
                 width={isMobile ? "100%" : 900}
-                style={isMobile ? { top: 0, paddingBottom: 0 } : {}}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 footer={[
                     <Button key="close" onClick={onClose}>Đóng</Button>,
                     <Button

@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useReactToPrint } from 'react-to-print';
 import {
     Table,
@@ -37,16 +38,15 @@ import { getDisposals, getDisposalById, createDisposal, deleteDisposal } from '.
 import { getStaffs } from '../../services/staffService';
 import { getVariants } from '../../services/variantService';
 import DisposalPrintTemplate from '../../components/DisposalPrintTemplate';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
 const { TextArea } = Input;
 
 const ProductDisposals = () => {
-    const [disposals, setDisposals] = useState([]);
-    const [staffs, setStaffs] = useState([]);
-    const [variants, setVariants] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
 
     // Modal tạo phiếu hủy
     const [openModal, setOpenModal] = useState(false);
@@ -78,7 +78,8 @@ const ProductDisposals = () => {
     };
 
     // Phân trang & Bộ lọc
-    const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(10);
     const [queryParams, setQueryParams] = useState({
         keyword: '',
         dateFrom: null,
@@ -91,48 +92,54 @@ const ProductDisposals = () => {
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 
-    /* ================= FETCH DỮ LIỆU ================= */
-    const fetchDisposals = async (params = queryParams, page = pagination.current, pageSize = pagination.pageSize) => {
-        setLoading(true);
-        try {
-            const res = await getDisposals({
-                page,
-                limit: pageSize,
-                keyword: params.keyword,
-                dateFrom: params.dateFrom,
-                dateTo: params.dateTo,
-                status: params.status
-            });
-            setDisposals(res.data.data || []);
-            setPagination({
-                current: res.data.page,
-                pageSize: res.data.limit,
-                total: res.data.total
-            });
-        } catch (err) {
-            message.error(err.response?.data?.message || 'Không thể tải danh sách phiếu hủy sản phẩm');
-        } finally {
-            setLoading(false);
-        }
+    /* ================= TANSTACK QUERY ================= */
+    const { data: disposalsRes, isLoading: loading } = useQuery({
+        queryKey: ['disposals', tenantSlug, page, pageSize, queryParams],
+        queryFn: async () => (await getDisposals({
+            page,
+            limit: pageSize,
+            keyword: queryParams.keyword,
+            dateFrom: queryParams.dateFrom,
+            dateTo: queryParams.dateTo,
+            status: queryParams.status
+        })).data,
+        staleTime: 1000 * 60 * 5,
+        placeholderData: (prev) => prev
+    });
+
+    const disposals = disposalsRes?.data || [];
+    const pagination = {
+        current: disposalsRes?.page || page,
+        pageSize: disposalsRes?.limit || pageSize,
+        total: disposalsRes?.total || 0
     };
 
-    const fetchInitialData = async () => {
-        try {
-            const [staffRes, varRes] = await Promise.all([
-                getStaffs({ limit: 1000, isActive: true }),
-                getVariants({ isActive: true, limit: 100000 })
-            ]);
-            setStaffs(staffRes.data.data || []);
-            setVariants(varRes.data.data || []);
-        } catch {
-            message.error('Không tải được danh mục nhân viên hoặc sản phẩm');
-        }
+    const { data: staffs = [] } = useQuery({
+        queryKey: ['catalog-staffs', tenantSlug],
+        queryFn: async () => (await getStaffs({ limit: 1000, isActive: true })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
+
+    const { data: variants = [] } = useQuery({
+        queryKey: ['catalog-variants-all', tenantSlug],
+        queryFn: async () => (await getVariants({ isActive: true, limit: 100000 })).data.data || [],
+        staleTime: 1000 * 60 * 5
+    });
+
+    const fetchInitialData = () => {
+        queryClient.invalidateQueries({ queryKey: ['catalog-staffs', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants-all', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
     };
 
-    useEffect(() => {
-        fetchInitialData();
-        fetchDisposals();
-    }, []);
+    const fetchDisposals = (params = queryParams, nextPage = page, nextPageSize = pageSize) => {
+        if (params !== queryParams) setQueryParams(params);
+        if (nextPage !== page) setPage(nextPage);
+        if (nextPageSize !== pageSize) setPageSize(nextPageSize);
+        queryClient.invalidateQueries({ queryKey: ['disposals', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants-all', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
+    };
 
     // Gom nhóm biến thể theo Mã hàng để tìm kiếm
     const productGroups = useMemo(() => {
@@ -459,7 +466,6 @@ const ProductDisposals = () => {
                 <Button
                     type="primary"
                     danger
-                    icon={<PlusOutlined />}
                     onClick={() => {
                         form.resetFields();
                         setSelectedItems([]);
@@ -551,8 +557,14 @@ const ProductDisposals = () => {
                 okText="Xác nhận huỷ & Trừ kho"
                 okButtonProps={{ danger: true }}
                 cancelText="Huỷ bỏ"
-                width="100%"
-                style={{ maxWidth: 950, top: 20 }}
+                width={950}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 destroyOnClose
             >
                 <Form form={form} layout="vertical" className="mt-3">
@@ -784,6 +796,14 @@ const ProductDisposals = () => {
                 title={`Chi tiết phiếu hủy: ${viewingDisposal?.disposalCode}`}
                 open={openDetail}
                 onCancel={() => setOpenDetail(false)}
+                width={900}
+                centered
+                styles={{
+                    body: {
+                        height: 'calc(100dvh - 150px)',
+                        overflowY: 'auto'
+                    }
+                }}
                 footer={[
                     <Button key="close" onClick={() => setOpenDetail(false)}>Đóng</Button>,
                     viewingDisposal && (
@@ -797,8 +817,6 @@ const ProductDisposals = () => {
                         </Button>
                     )
                 ]}
-                width={750}
-                style={{ top: 20 }}
             >
                 {viewingDisposal && (
                     <div className="space-y-4">

@@ -193,7 +193,13 @@ const InvoiceDetails = ({ open, onClose, data: initialData }) => {
                 </Button>
             ]}
             width={window.innerWidth < 768 ? '100%' : 1000}
-            style={{ top: 20 }}
+            centered
+            styles={{
+                body: {
+                    height: 'calc(100dvh - 150px)',
+                    overflowY: 'auto'
+                }
+            }}
 
         >
             {(() => {

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import debounce from 'lodash/debounce';
 import dayjs from 'dayjs';
 import { useReactToPrint } from 'react-to-print';
@@ -14,7 +15,6 @@ import {
     Tooltip
 } from 'antd';
 import {
-    PlusOutlined,
     PrinterOutlined,
     BarcodeOutlined,
     FolderOpenOutlined,
@@ -44,37 +44,24 @@ import {
     deleteDraftFromDB,
     updateInvoiceAdminNote
 } from '../../services/invoiceService';
-import { getCustomers } from '../../services/customerService';
+import { getCustomers, createCustomer } from '../../services/customerService';
 import { getStaffs } from '../../services/staffService';
 import { getVariants, getVariantBySku } from '../../services/variantService';
 import { Form } from 'antd';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
-const getTenantSlug = () => localStorage.getItem('tenantSlug') || 'thuanthien';
-
-const loadCache = (key) => {
-    try {
-        const slug = getTenantSlug();
-        const item = localStorage.getItem(`${key}_${slug}`);
-        return item ? JSON.parse(item) : [];
-    } catch {
-        return [];
-    }
-};
+const TAB_STALE_TIME = 1000 * 60 * 5;
 
 const Invoices = () => {
-    const [invoices, setInvoices] = useState(() => loadCache('cached_invoices'));
-    const [customers, setCustomers] = useState(() => loadCache('cached_customers'));
-    const [staffs, setStaffs] = useState(() => loadCache('cached_staffs'));
-    const [variants, setVariants] = useState(() => loadCache('cached_variants'));
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
 
-    const [loading, setLoading] = useState(() => loadCache('cached_invoices').length === 0);
     const [variantLoading, setVariantLoading] = useState(false);
     const [openModal, setOpenModal] = useState(false);
     const [submitLoading, setSubmitLoading] = useState(false);
     const [isSkuModalOpen, setIsSkuModalOpen] = useState(false);
     const [isDraftListModalOpen, setIsDraftListModalOpen] = useState(false);
     const [showSaveDraftConfirm, setShowSaveDraftConfirm] = useState(false);
-    const [draftsList, setDraftsList] = useState([]);
     const [isFormModified, setIsFormModified] = useState(false);
     const [currentEditingDraftId, setCurrentEditingDraftId] = useState(null);
     const [draftRestored, setDraftRestored] = useState(false);
@@ -109,12 +96,6 @@ const Invoices = () => {
         pageStyle: `@page { size: 77mm 56mm; margin: 0; }`,
     });
 
-    const [pagination, setPagination] = useState({
-        current: 1,
-        pageSize: 10,
-        total: loadCache('cached_invoices').length || 0
-    });
-
     const [queryParams, setQueryParams] = useState({
         keyword: '',
         timeRange: 'ALL',
@@ -132,47 +113,53 @@ const Invoices = () => {
     const [keyword, setKeyword] = useState('');
     const screens = Grid.useBreakpoint();
 
-    /* ================= LOGIC FETCH DỮ LIỆU ================= */
-    const fetchInvoices = async (params = queryParams) => {
-        if (invoices.length === 0) setLoading(true);
-        try {
-            const res = await getInvoices(params);
-            setInvoices(res.data.data);
-            try { 
-                const slug = getTenantSlug();
-                localStorage.setItem(`cached_invoices_${slug}`, JSON.stringify(res.data.data)); 
-            } catch {}
-            setPagination({
-                current: res.data.page || params.page || 1,
-                pageSize: res.data.limit || params.limit || 10,
-                total: res.data.total || 0
-            });
-        } catch {
-            message.error('Không thể tải danh sách phiếu xuất');
-        } finally {
-            setLoading(false);
-        }
+    /* ================= TANSTACK QUERY ================= */
+    const { data: invoicesRes, isLoading: loading } = useQuery({
+        queryKey: ['invoices', tenantSlug, queryParams],
+        queryFn: async () => (await getInvoices(queryParams)).data,
+        staleTime: TAB_STALE_TIME,
+        placeholderData: (prev) => prev
+    });
+
+    const invoices = invoicesRes?.data || [];
+    const pagination = {
+        current: invoicesRes?.page || queryParams.page || 1,
+        pageSize: invoicesRes?.limit || queryParams.limit || 10,
+        total: invoicesRes?.total || 0
     };
 
-    const fetchInitialData = async () => {
-        try {
-            const [cusRes, staffRes, varRes] = await Promise.all([
-                getCustomers({ limit: 1000, isActive: true }),
-                getStaffs({ limit: 1000, isActive: true }),
-                getVariants({ limit: 1000 })
-            ]);
-            setCustomers(cusRes.data.data);
-            setStaffs(staffRes.data.data);
-            setVariants(varRes.data.data);
-            try {
-                const slug = getTenantSlug();
-                localStorage.setItem(`cached_customers_${slug}`, JSON.stringify(cusRes.data.data));
-                localStorage.setItem(`cached_staffs_${slug}`, JSON.stringify(staffRes.data.data));
-                localStorage.setItem(`cached_variants_${slug}`, JSON.stringify(varRes.data.data));
-            } catch {}
-        } catch {
-            message.error('Lỗi tải dữ liệu danh mục');
-        }
+    const { data: customers = [] } = useQuery({
+        queryKey: ['catalog-customers', tenantSlug],
+        queryFn: async () => (await getCustomers({ limit: 1000, isActive: true })).data.data || [],
+        staleTime: TAB_STALE_TIME
+    });
+
+    const { data: staffs = [] } = useQuery({
+        queryKey: ['catalog-staffs', tenantSlug],
+        queryFn: async () => (await getStaffs({ limit: 1000, isActive: true })).data.data || [],
+        staleTime: TAB_STALE_TIME
+    });
+
+    const { data: variants = [] } = useQuery({
+        queryKey: ['catalog-variants', tenantSlug],
+        queryFn: async () => (await getVariants({ limit: 1000 })).data.data || [],
+        staleTime: TAB_STALE_TIME
+    });
+
+    const { data: draftsList = [] } = useQuery({
+        queryKey: ['invoice-drafts', tenantSlug],
+        queryFn: async () => (await getDrafts()).data.data || [],
+        staleTime: TAB_STALE_TIME
+    });
+
+    const fetchInvoices = () => {
+        queryClient.invalidateQueries({ queryKey: ['invoices', tenantSlug] });
+    };
+
+    const fetchInitialData = () => {
+        queryClient.invalidateQueries({ queryKey: ['catalog-customers', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-staffs', tenantSlug] });
+        queryClient.invalidateQueries({ queryKey: ['catalog-variants', tenantSlug] });
     };
 
     const handleOpenSkuModal = (openVal) => {
@@ -182,20 +169,9 @@ const Invoices = () => {
         setIsSkuModalOpen(openVal);
     };
 
-    const fetchDraftsList = async () => {
-        try {
-            const res = await getDrafts();
-            setDraftsList(res.data.data || []);
-        } catch {
-            console.error('Lỗi tải bản nháp');
-        }
+    const fetchDraftsList = () => {
+        queryClient.invalidateQueries({ queryKey: ['invoice-drafts', tenantSlug] });
     };
-
-    useEffect(() => {
-        fetchInvoices(); // Load danh sách phiếu lần đầu
-        fetchInitialData(); // Load danh mục dùng trong Modal
-        fetchDraftsList();
-    }, []);
 
     // Khôi phục bản nháp khi mở lại trang nếu người dùng chưa tắt modal
     useEffect(() => {
@@ -344,6 +320,7 @@ const Invoices = () => {
                     brand: v.productId?.brand || 'N/A',
                     originCountry: v.productId?.originCountry || 'N/A',
                     unit: v.unit || 'Cây',
+                    listedPrice: v.price,
                     price: v.price,
                     quantity: 1,
                     discountPercent: bulkDiscount != null ? bulkDiscount : 0
@@ -426,8 +403,31 @@ const Invoices = () => {
                 return;
             }
 
+            if (values.customerMode === 'RETAIL') {
+                values.customerId = undefined;
+                if (values.saveCustomer) {
+                    const cusRes = await createCustomer({
+                        name: values.customerName,
+                        phone: values.customerPhone,
+                        taxCode: values.customerTaxCode,
+                        address: values.customerAddress
+                    });
+                    const createdId = cusRes.data?.data?._id;
+                    if (createdId) {
+                        values.customerId = createdId;
+                    }
+                    queryClient.invalidateQueries({ queryKey: ['customers', tenantSlug] });
+                    queryClient.invalidateQueries({ queryKey: ['catalog-customers', tenantSlug] });
+                }
+            }
+            delete values.customerMode;
+            delete values.saveCustomer;
+
             await createInvoice(values);
             message.success('Tạo phiếu xuất kho thành công! Tồn kho đã tự động trừ.');
+            if (values.paymentMethod === 'DEBT') {
+                queryClient.invalidateQueries({ queryKey: ['debts', tenantSlug] });
+            }
 
             if (currentEditingDraftId) {
                 await deleteDraftFromDB(currentEditingDraftId);
@@ -455,6 +455,7 @@ const Invoices = () => {
             await cancelInvoice(id);
             message.success('Đã hủy phiếu xuất! Tồn kho đã được hoàn lại.');
             fetchInvoices();
+            queryClient.invalidateQueries({ queryKey: ['debts', tenantSlug] });
         } catch (err) {
             message.error(err.response?.data?.message || 'Không thể hủy phiếu xuất');
         }
@@ -519,6 +520,7 @@ const Invoices = () => {
                     brand: foundVariant.productId?.brand || 'N/A',
                     originCountry: foundVariant.productId?.originCountry || 'N/A',
                     unit: foundVariant.unit || 'Cây',
+                    listedPrice: foundVariant.price,
                     price: foundVariant.price,
                     quantity: 1,
                     discountPercent: bulkDiscount != null ? bulkDiscount : 0
@@ -549,6 +551,7 @@ const Invoices = () => {
             form.setFieldValue(['items', name, 'brand'], brand);
             form.setFieldValue(['items', name, 'originCountry'], originCountry);
             form.setFieldValue(['items', name, 'unit'], unit);
+            form.setFieldValue(['items', name, 'listedPrice'], v.price);
             form.setFieldValue(['items', name, 'price'], v.price);
             form.setFieldValue(['items', name, 'quantity'], 1);
             if (bulkDiscount != null) {
@@ -563,8 +566,20 @@ const Invoices = () => {
 
     /* ================= TABLE COLUMNS ================= */
     const columns = [
-        { title: 'Mã phiếu', dataIndex: 'invoiceCode', className: 'whitespace-nowrap' },
-        { title: 'Khách hàng', className: 'whitespace-nowrap', render: (_, record) => record.customerId?.name || record.customerName || 'N/A' },
+        {
+            title: 'Khách hàng',
+            className: 'whitespace-nowrap',
+            render: (_, record) => (
+                <div className="flex flex-col leading-tight">
+                    <span className="font-medium text-slate-900">
+                        {record.customerId?.name || record.customerName || 'N/A'}
+                    </span>
+                    <span className="text-xs text-slate-400 font-mono">
+                        {record.invoiceCode}
+                    </span>
+                </div>
+            )
+        },
         { title: 'Nhân viên', className: 'whitespace-nowrap', render: (_, record) => record.staffId?.name || record.staffName || 'N/A' },
         {
             title: 'Tổng tiền',
@@ -713,7 +728,6 @@ const Invoices = () => {
                     </Badge>
                     <Button
                         type="primary"
-                        icon={<PlusOutlined />}
                         onClick={() => {
                             fetchInitialData();
                             form.resetFields();
@@ -742,6 +756,7 @@ const Invoices = () => {
             {screens.md ? (
                 <Table
                     rowKey="_id"
+                    size="small"
                     columns={columns}
                     dataSource={invoices}
                     scroll={{ x: 'max-content' }}

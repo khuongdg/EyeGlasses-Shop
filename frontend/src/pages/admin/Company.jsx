@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Card,
     Button,
@@ -32,43 +33,35 @@ import {
     createCompany,
     updateCompany
 } from '../../services/companyService';
+import { getTenantSlug } from '../../utils/cacheUtils';
 
 const { Text, Title } = Typography;
 const { useBreakpoint } = Grid;
 
 const Company = () => {
-    const [company, setCompany] = useState(null);
-    const [loading, setLoading] = useState(false);
+    const tenantSlug = getTenantSlug();
+    const queryClient = useQueryClient();
     const [openModal, setOpenModal] = useState(false);
     const [form] = Form.useForm();
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 
-    /* ================= TẢI DỮ LIỆU DUY NHẤT ================= */
-    const fetchCompanyData = async () => {
-        setLoading(true);
-        try {
+    /* ================= TANSTACK QUERY ================= */
+    const { data: company = null, isLoading: loading } = useQuery({
+        queryKey: ['catalog-company', tenantSlug],
+        queryFn: async () => {
             const res = await getCompanyInfo({ isActive: true });
             const data = res.data?.data;
+            if (Array.isArray(data) && data.length > 0) return data[0];
+            if (data && !Array.isArray(data)) return data;
+            return null;
+        },
+        staleTime: 1000 * 60 * 5
+    });
 
-            if (Array.isArray(data) && data.length > 0) {
-                setCompany(data[0]);
-            } else if (data && !Array.isArray(data)) {
-                setCompany(data);
-            } else {
-                setCompany(null);
-            }
-        } catch (err) {
-            console.error(err);
-            message.error('Không thể tải thông tin cấu hình cửa hàng');
-        } finally {
-            setLoading(false);
-        }
+    const fetchCompanyData = () => {
+        queryClient.invalidateQueries({ queryKey: ['catalog-company', tenantSlug] });
     };
-
-    useEffect(() => {
-        fetchCompanyData();
-    }, []);
 
     /* ================= XỬ LÝ LƯU / CẬP NHẬT ================= */
     const handleSubmit = async () => {
@@ -211,7 +204,6 @@ const Company = () => {
                         >
                             <Button
                                 type="primary"
-                                icon={<PlusOutlined />}
                                 onClick={openEditModal}
                                 className="bg-[#1D6F42] border-[#1D6F42] hover:!bg-[#278950]"
                             >
